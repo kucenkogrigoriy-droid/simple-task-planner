@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Планировщик Команды</title>
+    <link href="css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        .table-container {
+            max-height: calc(100vh - 400px);
+            min-height: 400px;
+            overflow: auto;
+            border: 1px solid #dee2e6;
+            border-radius: 4px;
+            background: white;
+            position: relative;
+        }
+        .table-container thead th {
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            background: #212529;
+            color: white;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .sticky-col {
+            position: sticky;
+            left: 0;
+            z-index: 50;
+            min-width: 200px;
+            background: #f8f9fa;
+            box-shadow: 2px 0 4px rgba(0,0,0,0.1);
+        }
+        .table-container thead th.sticky-col {
+            z-index: 150;
+            background: #212529;
+        }
+        .table-container::-webkit-scrollbar {
+            width: 12px;
+            height: 12px;
+        }
+        .table-container::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 6px;
+        }
+        .table-container::-webkit-scrollbar-thumb {
+            background: #c1c1c1;
+            border-radius: 6px;
+            border: 2px solid #f1f1f1;
+        }
+        .table-container::-webkit-scrollbar-thumb:hover {
+            background: #a1a1a1;
+        }
+        .table-container {
+            scrollbar-width: thick;
+            scrollbar-color: #c1c1c1 #f1f1f1;
+        }
+        .task-cell { 
+            min-width: 140px; 
+            vertical-align: top; 
+            height: 120px; 
+            padding: 5px; 
+            position: relative; 
+            transition: background-color 0.2s;
+        }
+        .task-item { 
+            font-size: 0.75rem; 
+            margin-bottom: 4px; 
+            padding: 4px 6px; 
+            border-radius: 4px; 
+            position: relative; 
+            box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+            word-break: break-word;
+            cursor: pointer;
+        }
+        .task-item:hover {
+            box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+            transform: translateY(-1px);
+            transition: all 0.2s;
+        }
+        .status-empty .task-item { 
+            color: #333 !important; 
+            background-color: #fff3cd !important; 
+            border: 1px solid #ffc107 !important;
+        }
+        .status-ok .task-item { 
+            color: white !important; 
+            background-color: #198754 !important; 
+        }
+        .status-overload .task-item { 
+            color: white !important; 
+            background-color: #dc3545 !important; 
+        }
+        .status-empty .task-item a { color: #0d6efd !important; }
+        .status-ok .task-item a,
+        .status-overload .task-item a { color: white !important; }
+        .btn-delete { 
+            position: absolute; top: 2px; right: 2px; 
+            font-size: 0.7rem; opacity: 0.7; 
+            background: none; border: none; 
+            color: inherit; line-height: 1; padding: 0;
+        }
+        .btn-delete:hover { opacity: 1; }
+        .sprint-badge {
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            font-size: 0.65rem;
+            background: rgba(255,255,255,0.3);
+            padding: 0 3px;
+            border-radius: 3px;
+        }
+        .weekend-cell {
+            background-color: #f8f9fa !important;
+            opacity: 0.7;
+        }
+        th { white-space: nowrap; }
+        .employee-filter-dropdown {
+            max-height: 400px;
+            overflow-y: auto;
+            padding: 10px;
+        }
+        .employee-filter-dropdown .form-check {
+            padding: 5px 0;
+            border-bottom: 1px solid #eee;
+        }
+        .employee-filter-dropdown .form-check:last-child {
+            border-bottom: none;
+        }
+        .filter-badge {
+            background: #0d6efd;
+            color: white;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 0.75rem;
+            margin-left: 5px;
+        }
+        .hidden-row {
+            display: none !important;
+        }
+        @media (max-height: 700px) {
+            .table-container {
+                max-height: calc(100vh - 350px);
+            }
+        }
+    </style>
+</head>
+<body class="bg-light">
+
+<div class="container-fluid p-4">
+    <h2 class="mb-4 text-dark">📅 Планировщик загрузки команды</h2>
+
+    [% IF users_count > 0 %]
+    <div class="alert alert-success d-flex justify-content-between align-items-center">
+        <span>✅ Сотрудников загружено: [% users_count %]</span>
+        <button class="btn btn-sm btn-outline-info" onclick="showFilterStatus()" title="Показать статус фильтра">
+            ℹ️ Фильтр
+        </button>
+    </div>
+    [% ELSE %]
+    <div class="alert alert-danger">❌ Сотрудников не найдено! Проверьте БД.</div>
+    [% END %]
+
+    <!-- Панель управления -->
+    <div class="card p-3 mb-4 shadow-sm border-0">
+        <form method="GET" action="/cgi/gpb_tasks" id="periodForm">
+            <div class="row g-3 align-items-end">
+                <div class="col-md-2">
+                    <label class="form-label fw-bold">Дата начала</label>
+                    <input type="date" name="period_start" id="startDate" class="form-control" value="[% period_start %]">
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label fw-bold">Недель</label>
+                    <select name="weeks" id="weeksCount" class="form-select">
+                        <option value="1" [% IF weeks == 1 %]selected[% END %]>1</option>
+                        <option value="2" [% IF weeks == 2 %]selected[% END %]>2</option>
+                        <option value="3" [% IF weeks == 3 %]selected[% END %]>3</option>
+                        <option value="4" [% IF weeks == 4 %]selected[% END %]>4</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label fw-bold">
+                        Сотрудники
+                        <span id="filterCount" class="filter-badge">[% users_count %]</span>
+                    </label>
+                    <div class="input-group">
+                        <div class="dropdown flex-grow-1">
+                            <button class="btn btn-outline-primary dropdown-toggle w-100" type="button" 
+                                    id="employeeFilterBtn" data-bs-toggle="dropdown" aria-expanded="false">
+                                Выбрать
+                            </button>
+                            <div class="dropdown-menu w-100 employee-filter-dropdown" aria-labelledby="employeeFilterBtn">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="selectAllEmployees" checked>
+                                    <label class="form-check-label fw-bold" for="selectAllEmployees">
+                                        ✓ Выбрать всех
+                                    </label>
+                                </div>
+                                <hr class="my-2">
+                                [% FOREACH user IN users %]
+                                <div class="form-check">
+                                    <input class="form-check-input employee-filter-checkbox" 
+                                           type="checkbox" 
+                                           id="emp_[% user.id %]" 
+                                           value="[% user.id %]" 
+                                           data-user-id="[% user.id %]" 
+                                           checked>
+                                    <label class="form-check-label" for="emp_[% user.id %]">
+                                        [% user.name %]
+                                    </label>
+                                </div>
+                                [% END %]
+                                <hr class="my-2">
+                                <div class="text-center">
+                                    <button class="btn btn-sm btn-outline-secondary" onclick="resetFilter()">
+                                        🔄 Сбросить фильтр
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-2">
+                    <button type="submit" class="btn btn-primary w-100">Обновить</button>
+                </div>
+                <div class="col-md-1">
+                    <button type="button" class="btn btn-success w-100" onclick="openTaskModal()" title="Добавить задачу">+</button>
+                </div>
+                <div class="col-md-2">
+                    <button type="button" class="btn btn-outline-secondary w-100" onclick="exportToCSV()" title="Выгрузить в CSV">📥 CSV</button>
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <!-- Таблица -->
+    <div class="table-container">
+        <table class="table table-bordered table-hover mb-0" id="plannerTable">
+            <thead class="table-dark">
+                <tr>
+                    <th class="sticky-col bg-dark" style="min-width: 200px;">Сотрудник</th>
+                    [% FOREACH date IN dates %]
+                    <th>[% date.day_name %] [% date.day_num %] [% date.month_name %]</th>
+                    [% END %]
+                </tr>
+            </thead>
+            <tbody>
+                [% FOREACH user IN users %]
+                <tr id="row-user-[% user.id %]" data-user-id="[% user.id %]">
+                    <td class="fw-bold bg-light sticky-col">[% user.name %]</td>
+                    [% FOREACH date IN dates %]
+                    <td class="task-cell status-empty" 
+                        data-date="[% date.date %]" 
+                        data-user-id="[% user.id %]">
+                    </td>
+                    [% END %]
+                </tr>
+                [% END %]
+            </tbody>
+        </table>
+    </div>
+    
+    <div id="hiddenEmployeesInfo" class="alert alert-info mt-3 d-none">
+        Скрыто сотрудников: <span id="hiddenCount">0</span>. 
+        <button class="btn btn-sm btn-link" onclick="showAllEmployees()">Показать всех</button>
+    </div>
+</div>
+
+<!-- Модальное окно -->
+<div class="modal fade" id="addTaskModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="modalTitle">Новая задача</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="editTaskId">
+                <label class="form-label">Сотрудник</label>
+                <select id="newTaskUser" class="form-select mb-2">
+                    [% FOREACH user IN users %]
+                    <option value="[% user.id %]">[% user.name %]</option>
+                    [% END %]
+                </select>
+                <label class="form-label">Название задачи *</label>
+                <input type="text" id="newTaskName" class="form-control mb-2">
+                <label class="form-label">Ссылка</label>
+                <input type="url" id="newTaskLink" class="form-control mb-2">
+                <label class="form-label">Дата начала *</label>
+                <input type="date" id="newTaskDate" class="form-control mb-2" value="[% period_start %]">
+                <label class="form-label">Длительность (раб. дней) *</label>
+                <input type="number" id="newTaskDuration" class="form-control" value="1" min="1">
+                <small class="text-muted">Выходные (сб, вс) автоматически пропускаются</small>
+                <div class="form-check mt-3">
+                    <input class="form-check-input" type="checkbox" id="newTaskSprint">
+                    <label class="form-check-label" for="newTaskSprint">
+                        🏁 Включена в спринт
+                    </label>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-danger me-auto" id="deleteTaskBtn" style="display:none;" onclick="deleteTaskFromModal()">🗑️ Удалить</button>
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Отмена</button>
+                <button type="button" class="btn btn-primary" onclick="saveTask()">Сохранить</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Данные для JS -->
+<script>
+    const TASKS_DATA = [% tasks_json %];
+    const USERS_DATA = [% users_json %];
+    const DATES_DATA = [% dates_json %];
+    const BUSINESS_DAYS = [% business_days_json %];
+    const API_URL = '[% api_url %]';
+    const PERIOD_START = '[% period_start %]';
+    const PERIOD_END = '[% period_end %]';
+    let editingTaskId = null;
+</script>
+
+<script src="js/bootstrap.bundle.min.js"></script>
+<script>
+    // === ФИЛЬТРАЦИЯ СОТРУДНИКОВ С СОХРАНЕНИЕМ В LOCALSTORAGE ===
+    let selectedEmployees = new Set();
+    const STORAGE_KEY = 'gpb_tasks_employee_filter';
+
+    function loadSavedFilter() {
+        try {
+            const saved = localStorage.getItem(STORAGE_KEY);
+            if (saved) {
+                const savedIds = JSON.parse(saved);
+                if (Array.isArray(savedIds)) {
+                    return new Set(savedIds);
+                }
+            }
+        } catch (e) {
+            console.warn('Failed to load filter from localStorage:', e);
+        }
+        return new Set(USERS_DATA.map(u => u.id));
+    }
+
+    function saveFilter() {
+        try {
+            const ids = Array.from(selectedEmployees);
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(ids));
+        } catch (e) {
+            console.warn('Failed to save filter to localStorage:', e);
+        }
+    }
+
+    function clearSavedFilter() {
+        try {
+            localStorage.removeItem(STORAGE_KEY);
+        } catch (e) {
+            console.warn('Failed to clear filter:', e);
+        }
+    }
+
+    function resetFilter() {
+        if (!confirm("Сбросить сохранённый фильтр и выбрать всех сотрудников?")) {
+            return;
+        }
+        clearSavedFilter();
+        selectedEmployees = new Set(USERS_DATA.map(u => u.id));
+        document.getElementById('selectAllEmployees').checked = true;
+        document.querySelectorAll('.employee-filter-checkbox').forEach(cb => {
+            cb.checked = true;
+        });
+        updateFilter();
+        const dropdown = document.getElementById('employeeFilterBtn');
+        const bsDropdown = bootstrap.Dropdown.getInstance(dropdown);
+        if (bsDropdown) bsDropdown.hide();
+    }
+
+    function showFilterStatus() {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        const savedCount = saved ? JSON.parse(saved).length : USERS_DATA.length;
+        const totalCount = USERS_DATA.length;
+        alert(`📊 Статус фильтра:\n\nОтображается: ${savedCount}/${totalCount} сотрудников`);
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        selectedEmployees = loadSavedFilter();
+        
+        selectedEmployees.forEach(userId => {
+            const checkbox = document.getElementById(`emp_${userId}`);
+            if (checkbox) checkbox.checked = true;
+        });
+        
+        const allCheckboxes = document.querySelectorAll('.employee-filter-checkbox');
+        const allChecked = document.querySelectorAll('.employee-filter-checkbox:checked').length;
+        document.getElementById('selectAllEmployees').checked = (allChecked === allCheckboxes.length);
+        
+        updateFilter();
+        
+        document.getElementById('selectAllEmployees').addEventListener('change', function() {
+            const checkboxes = document.querySelectorAll('.employee-filter-checkbox');
+            checkboxes.forEach(cb => {
+                cb.checked = this.checked;
+                if (this.checked) selectedEmployees.add(parseInt(cb.value));
+                else selectedEmployees.delete(parseInt(cb.value));
+            });
+            updateFilter();
+            saveFilter();
+        });
+        
+        document.querySelectorAll('.employee-filter-checkbox').forEach(checkbox => {
+            checkbox.addEventListener('change', function() {
+                const userId = parseInt(this.value);
+                if (this.checked) selectedEmployees.add(userId);
+                else selectedEmployees.delete(userId);
+                
+                const allChecked = document.querySelectorAll('.employee-filter-checkbox:checked').length;
+                const totalCount = document.querySelectorAll('.employee-filter-checkbox').length;
+                document.getElementById('selectAllEmployees').checked = (allChecked === totalCount);
+                
+                updateFilter();
+                saveFilter();
+            });
+        });
+        
+        renderTasks();
+    });
+
+    function updateFilter() {
+        const visibleCount = selectedEmployees.size;
+        const totalCount = USERS_DATA.length;
+        const hiddenCount = totalCount - visibleCount;
+        
+        document.getElementById('filterCount').textContent = visibleCount;
+        
+        USERS_DATA.forEach(user => {
+            const row = document.getElementById(`row-user-${user.id}`);
+            if (row) {
+                if (selectedEmployees.has(user.id)) row.classList.remove('hidden-row');
+                else row.classList.add('hidden-row');
+            }
+        });
+        
+        const hiddenInfo = document.getElementById('hiddenEmployeesInfo');
+        if (hiddenCount > 0) {
+            document.getElementById('hiddenCount').textContent = hiddenCount;
+            hiddenInfo.classList.remove('d-none');
+        } else {
+            hiddenInfo.classList.add('d-none');
+        }
+    }
+
+    function showAllEmployees() {
+        document.getElementById('selectAllEmployees').checked = true;
+        document.querySelectorAll('.employee-filter-checkbox').forEach(cb => {
+            cb.checked = true;
+            selectedEmployees.add(parseInt(cb.value));
+        });
+        updateFilter();
+        saveFilter();
+    }
+
+    // === МОДАЛЬНОЕ ОКНО ===
+    function openTaskModal(task = null) {
+        const modal = new bootstrap.Modal(document.getElementById('addTaskModal'));
+        
+        if (task) {
+            editingTaskId = task.id;
+            document.getElementById('modalTitle').textContent = '✏️ Редактирование задачи';
+            document.getElementById('editTaskId').value = task.id;
+            document.getElementById('newTaskUser').value = task.user_id;
+            document.getElementById('newTaskName').value = task.task_name;
+            document.getElementById('newTaskLink').value = task.task_link || '';
+            document.getElementById('newTaskDate').value = task.start_date;
+            document.getElementById('newTaskDuration').value = task.duration_days;
+            document.getElementById('newTaskSprint').checked = task.in_sprint ? true : false;
+            document.getElementById('deleteTaskBtn').style.display = 'block';
+        } else {
+            editingTaskId = null;
+            document.getElementById('modalTitle').textContent = 'Новая задача';
+            document.getElementById('editTaskId').value = '';
+            document.getElementById('newTaskUser').value = '';
+            document.getElementById('newTaskName').value = '';
+            document.getElementById('newTaskLink').value = '';
+            document.getElementById('newTaskDate').value = PERIOD_START;
+            document.getElementById('newTaskDuration').value = '1';
+            document.getElementById('newTaskSprint').checked = false;
+            document.getElementById('deleteTaskBtn').style.display = 'none';
+        }
+        
+        modal.show();
+    }
+
+    function saveTask() {
+        const taskId = document.getElementById('editTaskId').value;
+        const userId = document.getElementById('newTaskUser').value;
+        const name = document.getElementById('newTaskName').value;
+        const link = document.getElementById('newTaskLink').value;
+        const date = document.getElementById('newTaskDate').value;
+        const duration = document.getElementById('newTaskDuration').value;
+        const inSprint = document.getElementById('newTaskSprint').checked;
+        
+        if (!userId || !name || !date) {
+            alert("Заполните обязательные поля");
+            return;
+        }
+        
+        const payload = {
+            user_id: userId,
+            task_name: name,
+            task_link: link,
+            start_date: date,
+            duration_days: duration,
+            in_sprint: inSprint
+        };
+        
+        const action = taskId ? 'edit_task' : 'add_task';
+        if (taskId) payload.task_id = taskId;
+        
+        fetch(`${API_URL}?action=${action}`, {
+            method: 'POST',
+            body: JSON.stringify(payload)
+        })
+        .then(response => response.json())
+        .then(result => {
+            if (result.success) location.reload();
+            else alert('Ошибка: ' + (result.error || 'Неизвестная ошибка'));
+        })
+        .catch(e => alert('Ошибка сети: ' + e.message));
+    }
+
+    function deleteTaskFromModal() {
+        const taskId = document.getElementById('editTaskId').value;
+        if (!taskId) { alert('Ошибка: нет ID задачи'); return; }
+        if (!confirm("Удалить задачу?")) return;
+        
+        fetch(`${API_URL}?action=delete_task`, {
+            method: 'POST',
+            body: JSON.stringify({ task_id: taskId })
+        })
+        .then(response => response.json())
+        .then(result => {
+            if (result.success) location.reload();
+            else alert('Ошибка: ' + (result.error || 'Неизвестная ошибка'));
+        })
+        .catch(e => alert('Ошибка сети: ' + e.message));
+    }
+
+    // === ЭКСПОРТ В CSV ===
+    function exportToCSV() {
+        let csv = '\uFEFF';
+        csv += 'Сотрудник;';
+        
+        const headerCells = document.querySelectorAll('#plannerTable thead th');
+        for (let i = 1; i < headerCells.length; i++) {
+            csv += headerCells[i].textContent.trim() + ';';
+        }
+        csv += '\n';
+        
+        const rows = document.querySelectorAll('#plannerTable tbody tr');
+        rows.forEach(row => {
+            const userId = parseInt(row.getAttribute('data-user-id'));
+            if (!selectedEmployees.has(userId)) return;
+            
+            const cells = row.querySelectorAll('td');
+            csv += cells[0].textContent.trim() + ';';
+            
+            for (let i = 1; i < cells.length; i++) {
+                const cell = cells[i];
+                const taskItems = cell.querySelectorAll('.task-item');
+                
+                if (taskItems.length === 0) {
+                    csv += ';';
+                } else {
+                    const taskNames = [];
+                    taskItems.forEach(item => {
+                        const clone = item.cloneNode(true);
+                        const deleteBtn = clone.querySelector('.btn-delete');
+                        if (deleteBtn) deleteBtn.remove();
+                        const sprintBadge = clone.querySelector('.sprint-badge');
+                        if (sprintBadge) sprintBadge.remove();
+                        
+                        let taskText = clone.textContent.trim();
+                        const link = item.querySelector('a');
+                        if (link && link.href) taskText += ` (${link.href})`;
+                        
+                        taskNames.push(taskText);
+                    });
+                    const tasksStr = taskNames.join(', ');
+                    csv += '"' + tasksStr.replace(/"/g, '""') + '";';
+                }
+            }
+            csv += '\n';
+        });
+        
+        const fileName = `planner_${PERIOD_START}_to_${PERIOD_END}.csv`;
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const link = document.createElement('a');
+        const url = URL.createObjectURL(blob);
+        link.setAttribute('href', url);
+        link.setAttribute('download', fileName);
+        link.style.visibility = 'hidden';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    }
+
+    // === РЕНДЕРИНГ ЗАДАЧ ===
+    function isBusinessDay(dateStr) {
+        return BUSINESS_DAYS.includes(dateStr);
+    }
+
+    function renderTasks() {
+        DATES_DATA.forEach(dateObj => {
+            const isWeekend = !isBusinessDay(dateObj.date);
+            
+            USERS_DATA.forEach(user => {
+                const cell = document.querySelector(
+                    `td[data-date="${dateObj.date}"][data-user-id="${user.id}"]`
+                );
+                if (!cell) return;
+                
+                if (isWeekend) {
+                    cell.classList.add('weekend-cell');
+                    cell.innerHTML = '<small class="text-muted">вых</small>';
+                    return;
+                } else {
+                    cell.classList.remove('weekend-cell');
+                }
+                
+                const date = dateObj.date;
+                const dayTasks = TASKS_DATA.filter(t => {
+                    if (t.user_id != user.id) return false;
+                    return date >= t.start_date && date <= t.end_date;
+                });
+                
+                cell.classList.remove('status-empty', 'status-ok', 'status-overload');
+                
+                let cellClass = 'status-empty';
+                let cellContent = '';
+                
+                if (dayTasks.length === 0) {
+                    cellClass = 'status-empty';
+                } else if (dayTasks.length === 1) {
+                    cellClass = 'status-ok';
+                    cellContent = buildTaskHTML(dayTasks[0]);
+                } else {
+                    cellClass = 'status-overload';
+                    dayTasks.forEach(t => cellContent += buildTaskHTML(t));
+                }
+                
+                cell.classList.add(cellClass);
+                cell.innerHTML = cellContent;
+            });
+        });
+    }
+
+    function buildTaskHTML(task) {
+        const linkPart = task.task_link 
+            ? `<a href="${task.task_link}" target="_blank">${task.task_name}</a>` 
+            : task.task_name;
+        
+        const sprintBadge = task.in_sprint ? '<span class="sprint-badge">🏁</span>' : '';
+        
+        return `
+            <div class="task-item" style="cursor: pointer;" onclick="openTaskModal(${JSON.stringify(task).replace(/"/g, '&quot;')})" title="Нажмите для редактирования">
+                ${sprintBadge}
+                ${linkPart}
+                <button class="btn-delete" onclick="event.stopPropagation(); deleteTask(${task.id})" title="Удалить">&times;</button>
+            </div>
+        `;
+    }
+
+    async function deleteTask(id) {
+        if (!confirm("Удалить задачу?")) return;
+        try {
+            const response = await fetch(`${API_URL}?action=delete_task`, {
+                method: 'POST',
+                body: JSON.stringify({ task_id: id })
+            });
+            const result = await response.json();
+            if (result.success) location.reload();
+            else alert('Ошибка: ' + (result.error || 'Неизвестная ошибка'));
+        } catch (e) {
+            alert('Ошибка сети: ' + e.message);
+        }
+    }
+</script>
+
+</body>
+</html>

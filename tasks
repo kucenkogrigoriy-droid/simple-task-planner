@@ -1,0 +1,178 @@
+#!/usr/bin/perl
+use strict;
+use warnings;
+
+# === ★★★ binmode ДО ВСЕГО ★★★ ===
+BEGIN {
+    binmode STDOUT, ':raw';
+    binmode STDERR, ':raw';
+}
+
+use utf8;
+use CGI;
+use Template;
+use DBI;
+use JSON;
+use FindBin;
+use POSIX qw(strftime mktime);
+use Encode qw(decode encode);
+
+# === КОНФИГУРАЦИЯ БД ===
+my $db_name = "db_name";
+my $db_user = "db_user";
+my $db_pass = "db_pass";
+my $db_host = "db_host";
+
+# === СОЗДАНИЕ CGI ОБЪЕКТА ===
+my $cgi = CGI->new;
+
+# === ВЫВОД ЗАГОЛОВКА ВРУЧНУЮ ★★★ ===
+print "Content-Type: text/html; charset=UTF-8\n\n";
+
+# === ПОДКЛЮЧЕНИЕ К БД ===
+my $dbh = DBI->connect(
+    "DBI:mysql:database=$db_name;host=$db_host",
+    $db_user, $db_pass,
+    { 
+        RaiseError => 1, 
+        AutoCommit => 1,
+        mysql_enable_utf8mb4 => 1,
+    }
+) or die "DB Connection failed: $DBI::errstr";
+
+$dbh->do("SET NAMES utf8mb4");
+$dbh->do("SET CHARACTER SET utf8mb4");
+
+# === ПОЛУЧЕНИЕ ПАРАМЕТРОВ ===
+my $period_start = $cgi->param('period_start') || strftime('%Y-%m-%d', localtime());
+my $weeks = $cgi->param('weeks') || 4;
+my $period_end = calculate_end_date($period_start, $weeks);
+
+# === ПОЛУЧЕНИЕ СОТРУДНИКОВ ===
+my $sth = $dbh->prepare("SELECT id, name FROM users ORDER BY name");
+$sth->execute() or die "Query failed: " . $sth->errstr;
+my $users = [];
+while (my $row = $sth->fetchrow_hashref) {
+#    $row->{name} = decode('utf8', $row->{name}) if defined $row->{name};
+    push @$users, $row;
+}
+
+# === ПОЛУЧЕНИЕ ЗАДАЧ (с расчётом рабочих дней) ===
+my $tasks_sth = $dbh->prepare(
+    "SELECT * FROM tasks 
+     WHERE start_date <= ? 
+     AND DATE_ADD(start_date, INTERVAL duration_days * 2 DAY) >= ?"
+);
+$tasks_sth->execute($period_end, $period_start);
+my $tasks = [];
+while (my $row = $tasks_sth->fetchrow_hashref) {
+#    $row->{task_name} = decode('utf8', $row->{task_name}) if defined $row->{task_name};
+#    $row->{task_link} = decode('utf8', $row->{task_link}) if defined $row->{task_link};
+    $row->{end_date} = add_business_days($row->{start_date}, $row->{duration_days} - 1);
+    push @$tasks, $row;
+}
+
+# === ГЕНЕРАЦИЯ МАССИВА ДАТ ===
+my $dates = generate_dates_array($period_start, $weeks);
+
+# === ГЕНЕРАЦИЯ МАССИВА РАБОЧИХ ДНЕЙ ===
+my $business_days = [];
+for my $date_obj (@$dates) {
+    if (is_business_day($date_obj->{date})) {
+        push @$business_days, $date_obj->{date};
+    }
+}
+
+# === ★★★ JSON: utf8(0) — получаем строки, не байты ★★★ ===
+my $json_encoder = JSON->new->utf8(0);
+my $tasks_json = $json_encoder->encode($tasks);
+my $users_json = $json_encoder->encode($users);
+my $dates_json = $json_encoder->encode($dates);
+my $business_days_json = $json_encoder->encode($business_days);
+
+# === ПОДГОТОВКА ПЕРЕМЕННЫХ ДЛЯ ШАБЛОНА ★★★ ===
+my $vars = {
+    users        => $users,
+    tasks        => $tasks,
+    dates        => $dates,
+    users_json   => $users_json,
+    tasks_json   => $tasks_json,
+    dates_json   => $dates_json,
+    business_days_json => $business_days_json,
+    period_start => $period_start,
+    weeks        => $weeks,
+    period_end   => $period_end,
+    api_url      => '/cgi/tasks_api',
+    users_count  => scalar(@$users),
+};
+
+# === РЕНДЕРИНГ ШАБЛОНА ★★★ ===
+my $tt = Template->new({
+    INCLUDE_PATH => "Templates",
+    ENCODING => 'utf8',
+    OUTPUT => 'utf8',
+    ABSOLUTE => 1,
+}) or die "$Template::ERROR\n";
+
+my $output = '';
+$tt->process('tasks.tmpl', $vars, \$output)
+    or die $tt->error(), "\n";
+
+print encode('utf8', $output);
+
+$dbh->disconnect;
+
+# ============================================================================
+# === ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ===
+# ============================================================================
+
+sub add_business_days {
+    my ($start_date, $days) = @_;
+    return $start_date if $days <= 0;
+    
+    my @parts = split(/-/, $start_date);
+    my $current = mktime(0, 0, 0, $parts[2], $parts[1]-1, $parts[0]-1900);
+    my $added = 0;
+    
+    while ($added < $days) {
+        $current += 86400;
+        my $wday = (localtime($current))[6];
+        next if $wday == 0 || $wday == 6;
+        $added++;
+    }
+    return strftime('%Y-%m-%d', localtime($current));
+}
+
+sub is_business_day {
+    my ($date_str) = @_;
+    my @parts = split(/-/, $date_str);
+    my $time = mktime(0, 0, 0, $parts[2], $parts[1]-1, $parts[0]-1900);
+    my $wday = (localtime($time))[6];
+    return ($wday != 0 && $wday != 6);
+}
+
+sub calculate_end_date {
+    my ($start_date, $weeks) = @_;
+    my @parts = split(/-/, $start_date);
+    my $end = mktime(0, 0, 0, $parts[2], $parts[1]-1, $parts[0]-1900);
+    $end += ($weeks * 7 - 1) * 86400;
+    return strftime('%Y-%m-%d', localtime($end));
+}
+
+sub generate_dates_array {
+    my ($start_date, $weeks) = @_;
+    my @dates = ();
+    my @parts = split(/-/, $start_date);
+    my $current = mktime(0, 0, 0, $parts[2], $parts[1]-1, $parts[0]-1900);
+    
+    for (my $i = 0; $i < $weeks * 7; $i++) {
+        push @dates, {
+            date => strftime('%Y-%m-%d', localtime($current)),
+            day_name => strftime('%a', localtime($current)),
+            day_num => strftime('%d', localtime($current)),
+            month_name => strftime('%b', localtime($current)),
+        };
+        $current += 86400;
+    }
+    return \@dates;
+}

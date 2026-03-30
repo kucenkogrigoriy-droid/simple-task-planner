@@ -1,0 +1,215 @@
+#!/usr/bin/perl
+use strict;
+use warnings;
+
+BEGIN {
+    binmode STDOUT, ':raw';
+    binmode STDERR, ':raw';
+}
+
+use utf8;
+use CGI;
+use JSON;
+use DBI;
+use Encode qw(decode encode);
+
+# === КОНФИГУРАЦИЯ БД ===
+my $db_name = "db_name";
+my $db_user = "db_user";
+my $db_pass = "db_pass";
+my $db_host = "db_host";
+
+print "Content-Type: application/json; charset=UTF-8\n\n";
+
+my $cgi = CGI->new;
+
+my $action = $cgi->param('action');
+if (!defined $action && $ENV{QUERY_STRING}) {
+    my %query = map { split(/=/, $_, 2) } split(/&/, $ENV{QUERY_STRING});
+    $action = $query{action};
+}
+
+# === ПОДКЛЮЧЕНИЕ К БД ===
+my $dbh = DBI->connect(
+    "DBI:mysql:database=$db_name;host=$db_host",
+    $db_user, $db_pass,
+    { 
+        RaiseError => 1, 
+        AutoCommit => 1,
+        mysql_enable_utf8mb4 => 1,
+    }
+) or do {
+    print encode('utf8', encode_json({ error => "DB Connection failed: $DBI::errstr" }));
+    exit;
+};
+
+$dbh->do("SET NAMES utf8mb4");
+$dbh->do("SET CHARACTER SET utf8mb4");
+
+my $method = $cgi->request_method;
+
+if ($method eq 'GET') {
+    handle_get($action, $dbh, $cgi);
+} elsif ($method eq 'POST') {
+    handle_post($action, $dbh, $cgi);
+} else {
+    print encode('utf8', encode_json({ error => "Method not allowed" }));
+}
+
+$dbh->disconnect;
+
+# ============================================================================
+
+sub handle_get {
+    my ($action, $dbh, $cgi) = @_;
+    
+    if (!defined $action) {
+        print encode('utf8', encode_json({ error => "Missing action parameter" }));
+        return;
+    }
+    
+    if ($action eq 'get_users') {
+        my $sth = $dbh->prepare("SELECT id, name FROM users ORDER BY name");
+        $sth->execute();
+        my $users = [];
+        while (my $row = $sth->fetchrow_hashref) {
+            $row->{name} = decode('utf8', $row->{name}) if defined $row->{name};
+            push @$users, $row;
+        }
+        print encode('utf8', encode_json({ users => $users }));
+    }
+    elsif ($action eq 'get_tasks') {
+        my $period_start = $cgi->param('period_start');
+        my $period_end = $cgi->param('period_end');
+        
+        my $sth;
+        if ($period_start && $period_end) {
+            $sth = $dbh->prepare(
+                "SELECT * FROM tasks 
+                 WHERE start_date <= ? 
+                 AND DATE_ADD(start_date, INTERVAL duration_days * 2 DAY) >= ?"
+            );
+            $sth->execute($period_end, $period_start);
+        } else {
+            $sth = $dbh->prepare("SELECT * FROM tasks");
+            $sth->execute();
+        }
+        
+        my $tasks = [];
+        while (my $row = $sth->fetchrow_hashref) {
+            $row->{task_name} = decode('utf8', $row->{task_name}) if defined $row->{task_name};
+            $row->{task_link} = decode('utf8', $row->{task_link}) if defined $row->{task_link};
+            push @$tasks, $row;
+        }
+        print encode('utf8', encode_json({ tasks => $tasks }));
+    }
+    else {
+        print encode('utf8', encode_json({ error => "Unknown action: $action" }));
+    }
+}
+
+sub handle_post {
+    my ($action, $dbh, $cgi) = @_;
+    
+    if (!defined $action) {
+        print encode('utf8', encode_json({ error => "Missing action parameter" }));
+        return;
+    }
+    
+    my $json_text = $cgi->param('POSTDATA');
+    if (!$json_text) {
+        print encode('utf8', encode_json({ error => "No data received" }));
+        return;
+    }
+    
+    my $data = decode_json($json_text);
+    
+    if ($action eq 'add_task') {
+        if (!$data->{user_id} || !$data->{task_name} || !$data->{start_date}) {
+            print encode('utf8', encode_json({ 
+                error => "Missing required fields: user_id, task_name, start_date" 
+            }));
+            return;
+        }
+        
+        my $sth = $dbh->prepare(
+            "INSERT INTO tasks (user_id, task_name, task_link, start_date, duration_days, in_sprint) 
+             VALUES (?, ?, ?, ?, ?, ?)"
+        );
+        
+        my $result = $sth->execute(
+            $data->{user_id},
+            $data->{task_name},
+            $data->{task_link} || '',
+            $data->{start_date},
+            $data->{duration_days} || 1,
+            $data->{in_sprint} ? 1 : 0
+        );
+        
+        if ($result) {
+            print encode('utf8', encode_json({ 
+                success => 1, 
+                task_id => $dbh->{mysql_insertid} 
+            }));
+        } else {
+            print encode('utf8', encode_json({ 
+                error => "Failed to insert task: " . $sth->errstr 
+            }));
+        }
+    }
+    elsif ($action eq 'edit_task') {
+        if (!$data->{task_id} || !$data->{task_name} || !$data->{start_date}) {
+            print encode('utf8', encode_json({ 
+                error => "Missing required fields: task_id, task_name, start_date" 
+            }));
+            return;
+        }
+        
+        my $sth = $dbh->prepare(
+            "UPDATE tasks SET 
+                user_id = ?,
+                task_name = ?,
+                task_link = ?,
+                start_date = ?,
+                duration_days = ?,
+                in_sprint = ?
+             WHERE id = ?"
+        );
+        
+        my $result = $sth->execute(
+            $data->{user_id},
+            $data->{task_name},
+            $data->{task_link} || '',
+            $data->{start_date},
+            $data->{duration_days} || 1,
+            $data->{in_sprint} ? 1 : 0,
+            $data->{task_id}
+        );
+        
+        if ($result) {
+            print encode('utf8', encode_json({ success => 1 }));
+        } else {
+            print encode('utf8', encode_json({ 
+                error => "Failed to update task: " . $sth->errstr 
+            }));
+        }
+    }
+    elsif ($action eq 'delete_task') {
+        if (!$data->{task_id}) {
+            print encode('utf8', encode_json({ error => "Missing task_id" }));
+            return;
+        }
+        
+        my $sth = $dbh->prepare("DELETE FROM tasks WHERE id = ?");
+        my $result = $sth->execute($data->{task_id});
+        
+        if ($result && $sth->rows > 0) {
+            print encode('utf8', encode_json({ success => 1 }));
+        } else {
+            print encode('utf8', encode_json({ error => "Task not found or delete failed" }));
+        }
+    }
+    else {
+        print encode('utf8', encode_json({ error => "Unknown action: $action" }));
+    }
+}
