@@ -110,9 +110,33 @@
             border-radius: 3px;
         }
         .weekend-cell {
-            background-color: #f8f9fa !important;
+            background-color: #CFC6BE !important;
+<!--            background-color: #f8f9fa !important; -->
             opacity: 0.7;
         }
+        
+        /* ★★★ ПОДСВЕТКА ТЕКУЩЕГО ДНЯ ★★★ */
+        .today-cell {
+            background-color: #fff8dc !important;  /* Светло-бежевый */
+            border: 2px solid #daa520 !important;  /* Золотая рамка */
+            box-shadow: inset 0 0 10px rgba(218, 165, 32, 0.3);
+        }
+        .today-header {
+            background-color: #daa520 !important;  /* Золотой заголовок */
+            color: white !important;
+            font-weight: bold;
+        }
+        
+        /* ★★★ ПОДСВЕТКА ПРОШЛЫХ ДНЕЙ ★★★ */
+        .past-cell {
+            background-color: #e9ecef !important;  /* Светло-серый */
+            opacity: 0.85;
+        }
+        .past-header {
+            background-color: #6c757d !important;  /* Серый заголовок */
+            color: white !important;
+        }
+        
         th { white-space: nowrap; }
         .employee-filter-dropdown {
             max-height: 400px;
@@ -162,7 +186,7 @@
 
     <!-- Панель управления -->
     <div class="card p-3 mb-4 shadow-sm border-0">
-        <form method="GET" action="/cgi/gpb_tasks" id="periodForm">
+        <form method="GET" action="/cgi/tasks" id="periodForm">
             <div class="row g-3 align-items-end">
                 <div class="col-md-2">
                     <label class="form-label fw-bold">Дата начала</label>
@@ -239,7 +263,7 @@
                 <tr>
                     <th class="sticky-col bg-dark" style="min-width: 200px;">Сотрудник</th>
                     [% FOREACH date IN dates %]
-                    <th>[% date.day_name %] [% date.day_num %] [% date.month_name %]</th>
+                    <th class="date-header" data-date="[% date.date %]">[% date.day_name %] [% date.day_num %] [% date.month_name %]</th>
                     [% END %]
                 </tr>
             </thead>
@@ -315,6 +339,10 @@
     const API_URL = '[% api_url %]';
     const PERIOD_START = '[% period_start %]';
     const PERIOD_END = '[% period_end %]';
+    
+    // ★★★ ТЕКУЩАЯ ДАТА ★★★
+    const TODAY = new Date().toISOString().split('T')[0];
+    
     let editingTaskId = null;
 </script>
 
@@ -419,8 +447,44 @@
             });
         });
         
+        // ★★★ ПОДСВЕТКА ТЕКУЩЕГО И ПРОШЛЫХ ДНЕЙ ★★★
+        highlightTodayAndPast();
+        
         renderTasks();
     });
+
+    // === ★★★ ФУНКЦИЯ ПОДСВЕТКИ ТЕКУЩЕГО И ПРОШЛЫХ ДНЕЙ ★★★
+    function highlightTodayAndPast() {
+        console.log('Today:', TODAY);
+        
+        DATES_DATA.forEach(dateObj => {
+            const date = dateObj.date;
+            const isPast = date < TODAY;
+            const isToday = date === TODAY;
+            
+            // Подсветка заголовка столбца
+            const headerCell = document.querySelector(`th.date-header[data-date="${date}"]`);
+            if (headerCell) {
+                if (isToday) {
+                    headerCell.classList.add('today-header');
+                } else if (isPast) {
+                    headerCell.classList.add('past-header');
+                }
+            }
+            
+            // Подсветка ячеек
+            const cells = document.querySelectorAll(`td.task-cell[data-date="${date}"]`);
+            cells.forEach(cell => {
+                if (isToday) {
+                    cell.classList.add('today-cell');
+                } else if (isPast) {
+                    cell.classList.add('past-cell');
+                }
+            });
+        });
+        
+        console.log('Date highlighting complete');
+    }
 
     function updateFilter() {
         const visibleCount = selectedEmployees.size;
@@ -606,50 +670,71 @@
         return BUSINESS_DAYS.includes(dateStr);
     }
 
-    function renderTasks() {
-        DATES_DATA.forEach(dateObj => {
-            const isWeekend = !isBusinessDay(dateObj.date);
+// === РЕНДЕРИНГ ЗАДАЧ ===
+function isBusinessDay(dateStr) {
+    return BUSINESS_DAYS.includes(dateStr);
+}
+
+function renderTasks() {
+    DATES_DATA.forEach(dateObj => {
+        const isWeekend = !isBusinessDay(dateObj.date);
+        const isPast = dateObj.date < TODAY;
+        
+        USERS_DATA.forEach(user => {
+            const cell = document.querySelector(
+                `td[data-date="${dateObj.date}"][data-user-id="${user.id}"]`
+            );
+            if (!cell) return;
             
-            USERS_DATA.forEach(user => {
-                const cell = document.querySelector(
-                    `td[data-date="${dateObj.date}"][data-user-id="${user.id}"]`
-                );
-                if (!cell) return;
+            const date = dateObj.date;
+            
+            // ★★★ ВЫХОДНЫЕ ВСЕГДА ОДИНАКОВЫЕ (прошлые и будущие) ★★★
+            if (isWeekend) {
+                // Всегда подсвечиваем как выходные
+                cell.classList.add('weekend-cell');
                 
-                if (isWeekend) {
-                    cell.classList.add('weekend-cell');
-                    cell.innerHTML = '<small class="text-muted">вых</small>';
-                    return;
-                } else {
-                    cell.classList.remove('weekend-cell');
-                }
+                // Всегда показываем текст "вых"
+                cell.innerHTML = '<small class="text-muted">вых</small>';
                 
-                const date = dateObj.date;
-                const dayTasks = TASKS_DATA.filter(t => {
-                    if (t.user_id != user.id) return false;
-                    return date >= t.start_date && date <= t.end_date;
-                });
-                
-                cell.classList.remove('status-empty', 'status-ok', 'status-overload');
-                
-                let cellClass = 'status-empty';
-                let cellContent = '';
-                
-                if (dayTasks.length === 0) {
-                    cellClass = 'status-empty';
-                } else if (dayTasks.length === 1) {
-                    cellClass = 'status-ok';
-                    cellContent = buildTaskHTML(dayTasks[0]);
-                } else {
-                    cellClass = 'status-overload';
-                    dayTasks.forEach(t => cellContent += buildTaskHTML(t));
-                }
-                
-                cell.classList.add(cellClass);
-                cell.innerHTML = cellContent;
+                // ★★★ НА ВЫХОДНЫХ ЗАДАЧИ НЕ ПОКАЗЫВАЕМ (никогда) ★★★
+                return;
+            } else {
+                cell.classList.remove('weekend-cell');
+            }
+            
+            // Будние дни: подсветка прошлых дней
+            if (isPast) {
+                cell.classList.add('past-cell');
+            }
+            
+            // Фильтрация задач (только для будних дней)
+            const dayTasks = TASKS_DATA.filter(t => {
+                if (t.user_id != user.id) return false;
+                return date >= t.start_date && date <= t.end_date;
             });
+            
+            // Сброс классов статуса
+            cell.classList.remove('status-empty', 'status-ok', 'status-overload');
+            
+            let cellClass = 'status-empty';
+            let cellContent = '';
+            
+            if (dayTasks.length === 0) {
+                cellClass = 'status-empty';
+                cellContent = '';
+            } else if (dayTasks.length === 1) {
+                cellClass = 'status-ok';
+                cellContent = buildTaskHTML(dayTasks[0]);
+            } else {
+                cellClass = 'status-overload';
+                dayTasks.forEach(t => cellContent += buildTaskHTML(t));
+            }
+            
+            cell.classList.add(cellClass);
+            cell.innerHTML = cellContent;
         });
-    }
+    });
+}
 
     function buildTaskHTML(task) {
         const linkPart = task.task_link 
