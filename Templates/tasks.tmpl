@@ -109,47 +109,94 @@
             padding: 0 3px;
             border-radius: 3px;
         }
+        
+        /* ВЫХОДНЫЕ ДНИ */
         .weekend-cell {
-            background-color: #CFC6BE !important;
-<!--            background-color: #f8f9fa !important; -->
+            background-color: #f8f9fa !important;
             opacity: 0.7;
         }
         
-        /* ★★★ ПОДСВЕТКА ТЕКУЩЕГО ДНЯ ★★★ */
+        /* ПРОШЛЫЕ БУДНИЕ ДНИ */
+        .past-cell {
+            background-color: #e9ecef !important;
+            opacity: 0.85;
+        }
+        
+        /* ТЕКУЩИЙ ДЕНЬ */
         .today-cell {
-            background-color: #fff8dc !important;  /* Светло-бежевый */
-            border: 2px solid #daa520 !important;  /* Золотая рамка */
+            background-color: #fff8dc !important;
+            border: 2px solid #daa520 !important;
             box-shadow: inset 0 0 10px rgba(218, 165, 32, 0.3);
         }
         .today-header {
-            background-color: #daa520 !important;  /* Золотой заголовок */
+            background-color: #daa520 !important;
             color: white !important;
             font-weight: bold;
         }
-        
-        /* ★★★ ПОДСВЕТКА ПРОШЛЫХ ДНЕЙ ★★★ */
-        .past-cell {
-            background-color: #e9ecef !important;  /* Светло-серый */
-            opacity: 0.85;
-        }
         .past-header {
-            background-color: #6c757d !important;  /* Серый заголовок */
+            background-color: #6c757d !important;
             color: white !important;
         }
         
-        th { white-space: nowrap; }
+        /* ★★★ ВЫПАДАЮЩИЙ СПИСОК СОТРУДНИКОВ ★★★ */
         .employee-filter-dropdown {
             max-height: 400px;
             overflow-y: auto;
+            overflow-x: hidden;
             padding: 10px;
+            min-width: 280px;
+            max-width: 350px;
         }
+        
         .employee-filter-dropdown .form-check {
-            padding: 5px 0;
+            padding: 8px 0;
             border-bottom: 1px solid #eee;
+            display: flex;
+            align-items: center;
+            gap: 10px;
         }
+        
         .employee-filter-dropdown .form-check:last-child {
             border-bottom: none;
         }
+        
+        .employee-filter-dropdown .form-check-input {
+            margin: 0;
+            width: 18px;
+            height: 18px;
+            flex-shrink: 0;
+            cursor: pointer;
+        }
+        
+        .employee-filter-dropdown .form-check-label {
+            cursor: pointer;
+            flex-grow: 1;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            user-select: none;
+        }
+        
+        .employee-filter-dropdown::-webkit-scrollbar {
+            width: 8px;
+        }
+        .employee-filter-dropdown::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 4px;
+        }
+        .employee-filter-dropdown::-webkit-scrollbar-thumb {
+            background: #c1c1c1;
+            border-radius: 4px;
+        }
+        
+        /* КНОПКА ФИЛЬТРА */
+        #employeeFilterBtn {
+            text-align: left;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        
         .filter-badge {
             background: #0d6efd;
             color: white;
@@ -161,6 +208,9 @@
         .hidden-row {
             display: none !important;
         }
+        
+        th { white-space: nowrap; }
+        
         @media (max-height: 700px) {
             .table-container {
                 max-height: calc(100vh - 350px);
@@ -201,48 +251,55 @@
                         <option value="4" [% IF weeks == 4 %]selected[% END %]>4</option>
                     </select>
                 </div>
+                
+                <!-- ★★★ ФИЛЬТР СОТРУДНИКОВ (ИСПРАВЛЕННЫЙ) ★★★ -->
                 <div class="col-md-3">
                     <label class="form-label fw-bold">
                         Сотрудники
                         <span id="filterCount" class="filter-badge">[% users_count %]</span>
                     </label>
-                    <div class="input-group">
-                        <div class="dropdown flex-grow-1">
-                            <button class="btn btn-outline-primary dropdown-toggle w-100" type="button" 
-                                    id="employeeFilterBtn" data-bs-toggle="dropdown" aria-expanded="false">
-                                Выбрать
-                            </button>
-                            <div class="dropdown-menu w-100 employee-filter-dropdown" aria-labelledby="employeeFilterBtn">
-                                <div class="form-check">
-                                    <input class="form-check-input" type="checkbox" id="selectAllEmployees" checked>
-                                    <label class="form-check-label fw-bold" for="selectAllEmployees">
-                                        ✓ Выбрать всех
-                                    </label>
-                                </div>
-                                <hr class="my-2">
-                                [% FOREACH user IN users %]
-                                <div class="form-check">
-                                    <input class="form-check-input employee-filter-checkbox" 
-                                           type="checkbox" 
-                                           id="emp_[% user.id %]" 
-                                           value="[% user.id %]" 
-                                           data-user-id="[% user.id %]" 
-                                           checked>
-                                    <label class="form-check-label" for="emp_[% user.id %]">
-                                        [% user.name %]
-                                    </label>
-                                </div>
-                                [% END %]
-                                <hr class="my-2">
-                                <div class="text-center">
-                                    <button class="btn btn-sm btn-outline-secondary" onclick="resetFilter()">
-                                        🔄 Сбросить фильтр
-                                    </button>
-                                </div>
+                    <div class="dropdown w-100">
+                        <button class="btn btn-outline-primary dropdown-toggle w-100 text-start" 
+                                type="button" 
+                                id="employeeFilterBtn" 
+                                data-bs-toggle="dropdown" 
+                                aria-expanded="false"
+                                style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                            <span id="filterButtonText">Выбрать сотрудников</span>
+                        </button>
+                        <div class="dropdown-menu employee-filter-dropdown" 
+                             aria-labelledby="employeeFilterBtn"
+                             style="min-width: 280px; max-width: 350px;">
+                            <div class="form-check sticky-top bg-white pb-2 mb-2" style="top: -10px; z-index: 10;">
+                                <input class="form-check-input" type="checkbox" id="selectAllEmployees" checked>
+                                <label class="form-check-label fw-bold" for="selectAllEmployees">
+                                    ✓ Выбрать всех
+                                </label>
+                            </div>
+                            <hr class="my-0">
+                            [% FOREACH user IN users %]
+                            <div class="form-check">
+                                <input class="form-check-input employee-filter-checkbox" 
+                                       type="checkbox" 
+                                       id="emp_[% user.id %]" 
+                                       value="[% user.id %]" 
+                                       data-user-id="[% user.id %]" 
+                                       checked>
+                                <label class="form-check-label" for="emp_[% user.id %]" title="[% user.name %]">
+                                    [% user.name %]
+                                </label>
+                            </div>
+                            [% END %]
+                            <hr class="my-2">
+                            <div class="text-center pb-1">
+                                <button class="btn btn-sm btn-outline-secondary" onclick="resetFilter()">
+                                    🔄 Сбросить фильтр
+                                </button>
                             </div>
                         </div>
                     </div>
                 </div>
+                
                 <div class="col-md-2">
                     <button type="submit" class="btn btn-primary w-100">Обновить</button>
                 </div>
@@ -339,16 +396,13 @@
     const API_URL = '[% api_url %]';
     const PERIOD_START = '[% period_start %]';
     const PERIOD_END = '[% period_end %]';
-    
-    // ★★★ ТЕКУЩАЯ ДАТА ★★★
     const TODAY = new Date().toISOString().split('T')[0];
-    
     let editingTaskId = null;
 </script>
 
 <script src="js/bootstrap.bundle.min.js"></script>
 <script>
-    // === ФИЛЬТРАЦИЯ СОТРУДНИКОВ С СОХРАНЕНИЕМ В LOCALSTORAGE ===
+    // === ФИЛЬТРАЦИЯ СОТРУДНИКОВ ===
     let selectedEmployees = new Set();
     const STORAGE_KEY = 'gpb_tasks_employee_filter';
 
@@ -357,43 +411,32 @@
             const saved = localStorage.getItem(STORAGE_KEY);
             if (saved) {
                 const savedIds = JSON.parse(saved);
-                if (Array.isArray(savedIds)) {
-                    return new Set(savedIds);
-                }
+                if (Array.isArray(savedIds)) return new Set(savedIds);
             }
         } catch (e) {
-            console.warn('Failed to load filter from localStorage:', e);
+            console.warn('Failed to load filter:', e);
         }
         return new Set(USERS_DATA.map(u => u.id));
     }
 
     function saveFilter() {
         try {
-            const ids = Array.from(selectedEmployees);
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(ids));
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(selectedEmployees)));
         } catch (e) {
-            console.warn('Failed to save filter to localStorage:', e);
+            console.warn('Failed to save filter:', e);
         }
     }
 
     function clearSavedFilter() {
-        try {
-            localStorage.removeItem(STORAGE_KEY);
-        } catch (e) {
-            console.warn('Failed to clear filter:', e);
-        }
+        try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
     }
 
     function resetFilter() {
-        if (!confirm("Сбросить сохранённый фильтр и выбрать всех сотрудников?")) {
-            return;
-        }
+        if (!confirm("Сбросить фильтр?")) return;
         clearSavedFilter();
         selectedEmployees = new Set(USERS_DATA.map(u => u.id));
         document.getElementById('selectAllEmployees').checked = true;
-        document.querySelectorAll('.employee-filter-checkbox').forEach(cb => {
-            cb.checked = true;
-        });
+        document.querySelectorAll('.employee-filter-checkbox').forEach(cb => cb.checked = true);
         updateFilter();
         const dropdown = document.getElementById('employeeFilterBtn');
         const bsDropdown = bootstrap.Dropdown.getInstance(dropdown);
@@ -403,13 +446,11 @@
     function showFilterStatus() {
         const saved = localStorage.getItem(STORAGE_KEY);
         const savedCount = saved ? JSON.parse(saved).length : USERS_DATA.length;
-        const totalCount = USERS_DATA.length;
-        alert(`📊 Статус фильтра:\n\nОтображается: ${savedCount}/${totalCount} сотрудников`);
+        alert(`📊 Отображается: ${savedCount}/${USERS_DATA.length} сотрудников`);
     }
 
     document.addEventListener('DOMContentLoaded', () => {
         selectedEmployees = loadSavedFilter();
-        
         selectedEmployees.forEach(userId => {
             const checkbox = document.getElementById(`emp_${userId}`);
             if (checkbox) checkbox.checked = true;
@@ -422,8 +463,7 @@
         updateFilter();
         
         document.getElementById('selectAllEmployees').addEventListener('change', function() {
-            const checkboxes = document.querySelectorAll('.employee-filter-checkbox');
-            checkboxes.forEach(cb => {
+            document.querySelectorAll('.employee-filter-checkbox').forEach(cb => {
                 cb.checked = this.checked;
                 if (this.checked) selectedEmployees.add(parseInt(cb.value));
                 else selectedEmployees.delete(parseInt(cb.value));
@@ -447,43 +487,28 @@
             });
         });
         
-        // ★★★ ПОДСВЕТКА ТЕКУЩЕГО И ПРОШЛЫХ ДНЕЙ ★★★
         highlightTodayAndPast();
-        
         renderTasks();
     });
 
-    // === ★★★ ФУНКЦИЯ ПОДСВЕТКИ ТЕКУЩЕГО И ПРОШЛЫХ ДНЕЙ ★★★
     function highlightTodayAndPast() {
-        console.log('Today:', TODAY);
-        
         DATES_DATA.forEach(dateObj => {
             const date = dateObj.date;
             const isPast = date < TODAY;
             const isToday = date === TODAY;
             
-            // Подсветка заголовка столбца
             const headerCell = document.querySelector(`th.date-header[data-date="${date}"]`);
             if (headerCell) {
-                if (isToday) {
-                    headerCell.classList.add('today-header');
-                } else if (isPast) {
-                    headerCell.classList.add('past-header');
-                }
+                if (isToday) headerCell.classList.add('today-header');
+                else if (isPast) headerCell.classList.add('past-header');
             }
             
-            // Подсветка ячеек
             const cells = document.querySelectorAll(`td.task-cell[data-date="${date}"]`);
             cells.forEach(cell => {
-                if (isToday) {
-                    cell.classList.add('today-cell');
-                } else if (isPast) {
-                    cell.classList.add('past-cell');
-                }
+                if (isToday) cell.classList.add('today-cell');
+                else if (isPast) cell.classList.add('past-cell');
             });
         });
-        
-        console.log('Date highlighting complete');
     }
 
     function updateFilter() {
@@ -492,6 +517,15 @@
         const hiddenCount = totalCount - visibleCount;
         
         document.getElementById('filterCount').textContent = visibleCount;
+        
+        // Обновляем текст кнопки
+        if (visibleCount === totalCount) {
+            document.getElementById('filterButtonText').textContent = 'Выбрать сотрудников';
+        } else if (visibleCount === 0) {
+            document.getElementById('filterButtonText').textContent = 'Никто не выбран';
+        } else {
+            document.getElementById('filterButtonText').textContent = `Выбрано: ${visibleCount}`;
+        }
         
         USERS_DATA.forEach(user => {
             const row = document.getElementById(`row-user-${user.id}`);
@@ -520,7 +554,6 @@
         saveFilter();
     }
 
-    // === МОДАЛЬНОЕ ОКНО ===
     function openTaskModal(task = null) {
         const modal = new bootstrap.Modal(document.getElementById('addTaskModal'));
         
@@ -606,7 +639,6 @@
         .catch(e => alert('Ошибка сети: ' + e.message));
     }
 
-    // === ЭКСПОРТ В CSV ===
     function exportToCSV() {
         let csv = '\uFEFF';
         csv += 'Сотрудник;';
@@ -656,85 +688,65 @@
         const fileName = `planner_${PERIOD_START}_to_${PERIOD_END}.csv`;
         const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
         const link = document.createElement('a');
-        const url = URL.createObjectURL(blob);
-        link.setAttribute('href', url);
+        link.setAttribute('href', URL.createObjectURL(blob));
         link.setAttribute('download', fileName);
-        link.style.visibility = 'hidden';
-        document.body.appendChild(link);
         link.click();
-        document.body.removeChild(link);
     }
 
-    // === РЕНДЕРИНГ ЗАДАЧ ===
     function isBusinessDay(dateStr) {
         return BUSINESS_DAYS.includes(dateStr);
     }
 
-// === РЕНДЕРИНГ ЗАДАЧ ===
-function isBusinessDay(dateStr) {
-    return BUSINESS_DAYS.includes(dateStr);
-}
-
-function renderTasks() {
-    DATES_DATA.forEach(dateObj => {
-        const isWeekend = !isBusinessDay(dateObj.date);
-        const isPast = dateObj.date < TODAY;
-        
-        USERS_DATA.forEach(user => {
-            const cell = document.querySelector(
-                `td[data-date="${dateObj.date}"][data-user-id="${user.id}"]`
-            );
-            if (!cell) return;
+    function renderTasks() {
+        DATES_DATA.forEach(dateObj => {
+            const isWeekend = !isBusinessDay(dateObj.date);
+            const isPast = dateObj.date < TODAY;
             
-            const date = dateObj.date;
-            
-            // ★★★ ВЫХОДНЫЕ ВСЕГДА ОДИНАКОВЫЕ (прошлые и будущие) ★★★
-            if (isWeekend) {
-                // Всегда подсвечиваем как выходные
-                cell.classList.add('weekend-cell');
+            USERS_DATA.forEach(user => {
+                const cell = document.querySelector(
+                    `td[data-date="${dateObj.date}"][data-user-id="${user.id}"]`
+                );
+                if (!cell) return;
                 
-                // Всегда показываем текст "вых"
-                cell.innerHTML = '<small class="text-muted">вых</small>';
+                const date = dateObj.date;
                 
-                // ★★★ НА ВЫХОДНЫХ ЗАДАЧИ НЕ ПОКАЗЫВАЕМ (никогда) ★★★
-                return;
-            } else {
-                cell.classList.remove('weekend-cell');
-            }
-            
-            // Будние дни: подсветка прошлых дней
-            if (isPast) {
-                cell.classList.add('past-cell');
-            }
-            
-            // Фильтрация задач (только для будних дней)
-            const dayTasks = TASKS_DATA.filter(t => {
-                if (t.user_id != user.id) return false;
-                return date >= t.start_date && date <= t.end_date;
+                if (isWeekend) {
+                    cell.classList.add('weekend-cell');
+                    cell.innerHTML = '<small class="text-muted">вых</small>';
+                    return;
+                } else {
+                    cell.classList.remove('weekend-cell');
+                }
+                
+                if (isPast) {
+                    cell.classList.add('past-cell');
+                }
+                
+                const dayTasks = TASKS_DATA.filter(t => {
+                    if (t.user_id != user.id) return false;
+                    return date >= t.start_date && date <= t.end_date;
+                });
+                
+                cell.classList.remove('status-empty', 'status-ok', 'status-overload');
+                
+                let cellClass = 'status-empty';
+                let cellContent = '';
+                
+                if (dayTasks.length === 0) {
+                    cellClass = 'status-empty';
+                } else if (dayTasks.length === 1) {
+                    cellClass = 'status-ok';
+                    cellContent = buildTaskHTML(dayTasks[0]);
+                } else {
+                    cellClass = 'status-overload';
+                    dayTasks.forEach(t => cellContent += buildTaskHTML(t));
+                }
+                
+                cell.classList.add(cellClass);
+                cell.innerHTML = cellContent;
             });
-            
-            // Сброс классов статуса
-            cell.classList.remove('status-empty', 'status-ok', 'status-overload');
-            
-            let cellClass = 'status-empty';
-            let cellContent = '';
-            
-            if (dayTasks.length === 0) {
-                cellClass = 'status-empty';
-                cellContent = '';
-            } else if (dayTasks.length === 1) {
-                cellClass = 'status-ok';
-                cellContent = buildTaskHTML(dayTasks[0]);
-            } else {
-                cellClass = 'status-overload';
-                dayTasks.forEach(t => cellContent += buildTaskHTML(t));
-            }
-            
-            cell.classList.add(cellClass);
-            cell.innerHTML = cellContent;
         });
-    });
-}
+    }
 
     function buildTaskHTML(task) {
         const linkPart = task.task_link 
